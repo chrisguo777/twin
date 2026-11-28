@@ -1,6 +1,6 @@
 # Digital Twin — 交接文档
 
-> 目标：模仿 Paxton 在微信回复女友「琳琳宝」（她已知情同意）。纯 Python + uv，无 agent 框架/LangChain，单文件 ≤300 行（后期放宽为职责单一）。
+> 目标：模仿 Paxton 在微信回复女友「琳琳宝」（她已知情同意）。纯 Python + uv，无 agent 框架/LangChain，单文件 ≤300 行（已全部满足；`export_contact.py` 曾超长，已拆为 `export_contact`/`export_paths`/`export_collect`）。
 > 红线：禁止读 `data/raw`、`data/processed`；test = 最后 90 天，绝不进检索索引；密钥不落盘/不入上下文。
 
 ## 环境
@@ -10,7 +10,7 @@
 - `.gitignore`：`data/ tools/ twin/vendor/ models/`。
 
 ## 阶段进度
-- **Phase 0 取数**：`twin/wx_key.py`(+`wx_scan.py`,`wx_locate.py`,`vendor/wca_keyref`+`compat/yara.py` 替身) 取密钥 → `wx_decrypt.py` 解密 → `export_contact.py` 导出 → `data/raw/linlinbao.json`（41905 条）。`fix_local_type.py` 修位域。详见 `wechat_db_notes.md`。
+- **Phase 0 取数**：`twin/wx_key.py`(+`wx_scan.py`,`wx_locate.py`,`vendor/wca_keyref`+`compat/yara.py` 替身) 取密钥 → `wx_decrypt.py` 解密 → `export_contact.py` 导出（路径定位在 `export_paths.py`，解码/收集/统计在 `export_collect.py`）→ `data/raw/linlinbao.json`（41905 条）。`fix_local_type.py` 修位域。详见 `wechat_db_notes.md`。
 - **Phase 1 清洗/统计**：`clean.py`→messages.jsonl、`pairs.py`→pairs.jsonl（train 5273/test 658）、`stats.py`→`reports/style_report.md`；`msgtypes.py` 共享。画像 `style_profile.md`。
 - **Phase 2 检索**：`embed.py`+`index.py`（dense bge-m3/sqlite-vec + BM25，RRF+时间衰减）。配置 `retrieval_config.md`（dense1/bm25 0.3/half_life365/k8）。评估 `eval_retrieval.py`：配置间无显著差异。
 - **Phase 3 生成+判别评估**：`persona.md`（五层）+`facts.md`（Paxton 手填，~2.3k token）→`generate.py`（A/B/C 三组，含 KI-1 约束）→`eval_generate.py`（裁判猜真伪 + 配对 bootstrap）。provider 抽象 `llm.py`（deepseek/claude/gemini/doubao/mock）。
@@ -27,7 +27,7 @@
 - ⚠️ 从生成/评估起，聊天内容会发送到云端 API（DeepSeek/裁判）。embedding 仍本地。
 
 ## 测试
-- `tests/`：49 条合成数据单测（不调真 API、不碰 data）。跑：`uv run --with pytest python -m pytest tests/ -q`。
+- `tests/`：71 条合成数据单测（不调真 API、不碰 data）。跑：`uv run --with pytest python -m pytest tests/ -q`。
 
 ## Phase 4：接微信（独立分身 bot，方向 A）
 传输层用第三方 `tools/weixin-ClawBot-API`（iLink 协议，已审计：仅连 `weixin.qq.com`+`api.deepseek.com`；**已物理删除 DusAPI 第三方退路**）。回复走我们的 **C 组生成**（persona+facts，DeepSeek），外加安全闸门。

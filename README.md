@@ -9,7 +9,7 @@
 ## 0. 先读这些（硬约束 / 红线）
 - `CLAUDE.md`：项目硬规则（**禁止读 `data/raw`、`data/processed`**；测试集=最后 90 天，绝不进检索索引；纯 Python + uv，不用 agent 框架 / LangChain；bot 规则：不编造当前活动、不替 Paxton 承诺、严肃话题升级）。
 - `docs/HANDOFF.md`：**交接文档**，阶段进度 + 关键决策 + 运行手册（最重要，优先读）。
-- `docs/known_issues.md`：已知问题（KI-1 检索角色错位、KI-2 检索无增量价值、KI-3 续期链接重复）。
+- `docs/known_issues.md`：已知问题 KI-1~KI-7（检索角色错位、检索无增量价值、续期链接重复、`-2` 发送失败+outbox、bot 身份漂移、续期窗口丢回复、`ret:0` 静默丢包）。
 - 隐私：`data/`、`tools/`、`twin/vendor/`、`models/` 均 **gitignore**，含真实聊天/密钥/隐私，不入仓库。
 
 ## 1. 环境
@@ -32,7 +32,7 @@
    (Phase 4)                                         + 安全闸门/会话窗口/自动续期
 ```
 
-- **Phase 0 取数**：`twin/wx_key.py`(+`wx_scan.py` 内存扫描 / `wx_locate.py` 定位 DLL / `vendor/wca_keyref/` 参考取钥 + `compat/yara.py` 纯 Python yara 替身) → `wx_decrypt.py` 解密 → `export_contact.py` 导出 → `data/raw/linlinbao.json`（41905 条）。`fix_local_type.py` 修 local_type 位域。算法见 `docs/wechat_db_notes.md`。
+- **Phase 0 取数**：`twin/wx_key.py`(+`wx_scan.py` 内存扫描 / `wx_locate.py` 定位 DLL / `vendor/wca_keyref/` 参考取钥 + `compat/yara.py` 纯 Python yara 替身) → `wx_decrypt.py` 解密 → `export_contact.py` 导出（入口；逻辑拆在 `export_paths.py` 路径定位、`export_collect.py` 解码/收集/统计）→ `data/raw/linlinbao.json`（41905 条）。`fix_local_type.py` 修 local_type 位域。算法见 `docs/wechat_db_notes.md`。
 - **Phase 1 清洗/统计**：`clean.py`→`messages.jsonl`；`pairs.py`→`pairs.jsonl`（train 5273 / test 658）；`stats.py`→`reports/style_report.md`；`msgtypes.py` 共享（类型→占位符、emoji、n-gram）。画像 `docs/style_profile.md`。
 - **Phase 2 检索（已评估=无增量价值，保留不启用）**：`embed.py`(本地 bge-m3) + `index.py`(dense+BM25+RRF+时间衰减)；配置 `docs/retrieval_config.md`；评估 `eval_retrieval.py`。
 - **Phase 3 生成 + 判别评估**：`generate.py`(A检索范例/B随机/C无范例三组 + KI-1 约束) + `llm.py`(provider 抽象) + `eval_generate.py`(裁判猜真伪 + bootstrap CI)。**结论：上线用 C（仅 persona+facts），检索无用。**
@@ -78,14 +78,14 @@ ni data\live\PAUSE   /   del data\live\PAUSE
 ## 6. 文件地图速查
 | 位置 | 作用 |
 |---|---|
-| `twin/wx_*.py`, `vendor/`, `compat/` | Phase 0 取密钥 + 解密 + 导出 |
+| `twin/wx_*.py`, `export_*.py`, `vendor/`, `compat/` | Phase 0 取密钥 + 解密 + 导出（`export_contact` 入口 / `export_paths` / `export_collect`）|
 | `twin/clean.py pairs.py stats.py msgtypes.py` | Phase 1 清洗/配对/统计 |
 | `twin/embed.py index.py eval_retrieval.py` | Phase 2 检索（保留不启用）|
 | `twin/generate.py llm.py eval_generate.py keyref.py compare_keys.py` | Phase 3 生成 + 评估 |
 | `twin/wechat_glue.py wechat_handler.py live_session.py safety.py` | Phase 4 微信接入 |
 | `tools/weixin-ClawBot-API/bot.py` | 第三方 iLink 传输层（本地改过）|
 | `docs/*.md` | 文档（HANDOFF 最重要）|
-| `tests/*.py` | 合成数据单测（64 条，不碰真实数据）|
+| `tests/*.py` | 合成数据单测（71 条，不碰真实数据）|
 | `data/` `models/` | 真实数据 / 模型（gitignore）|
 
 ## 7. 注意（给接手 agent）

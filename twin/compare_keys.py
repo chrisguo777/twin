@@ -107,8 +107,9 @@ def main() -> int:
         return 2
     print("[*] vendor 导入白名单检查: 通过")
 
-    from export_contact import (
-        DEFAULT_ACCOUNT, _find_contact_db, _find_message_dbs, _resolve_db_storage, _resolve_dll,
+    from export_contact import _resolve_dll
+    from export_paths import (
+        DEFAULT_ACCOUNT, _find_contact_db, _find_message_dbs, _resolve_db_storage,
     )
     import keyref
     import wx_key
