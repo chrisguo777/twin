@@ -1,2 +1,9 @@
 data/
 tools/
+twin/vendor/
+models/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+response.txt

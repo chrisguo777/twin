@@ -79,3 +79,34 @@
 - **真机自测开关**：启动前 `set TWIN_FORCE_SEND_FAIL=3`（=1 次初发 + 2 次重试 → 整条必失败入队），
   触发一次回复看是否 `[待投递]` 响铃 + 落 `data/live/outbox.json`；再让她发一条，看是否
   `[补发] … 积压已全部补发`（按原顺序）。计数耗尽后自动恢复，仅本地自测用，默认 0 关闭。
+
+## KI-5 iLink bot 身份漂移（重启换新 ilink_bot_id）
+
+- **现象**：每次删 `weixin_state.json` 后重启，`ilink_bot_id` 都不同（`8e19…→55dd…→9d89…`）。她手机上加的是旧身份，bot 换了新身份，两边不在同一会话，她收不到任何回复。
+- **根因**：
+  1. **主根因**：`weixin_state.json` 被删 → 启动时 `local_token_list` 为空 → 服务端找不到既有账号 → mint 全新 `ilink_bot_id`。
+  2. **代码 bug（-14 受控重登录路径）**：`bot.py` 第 1608 行 `-14` 触发的 `login_with_qrcode` 传了空列表 `[]` + `existing_state={}`（清空后才调），也会在每次 token 真到期时 mint 新身份。
+- **修复**：
+  1. **A（state 恢复）**：把 `weixin_state.json.bak2`（含 `8e19` 稳定身份）覆盖当前 state；当前 9d89 state 备份为 `weixin_state.json.bak3`。
+  2. **B（代码）**：-14 路径在清空 `bot_token` 前先取出 `_stale_token = bot_token_ref[0]`，传 `[_stale_token]` + `existing_state=runtime_state`，与正常续期路径行为一致。
+- **护栏**：`do_reconnect` 已有 `ilink_bot_id` 变化检测，变化时响铃告警并提示更新白名单。
+- **现状**：当前运行身份稳定（`08a47d74b36a`，未再漂移）。
+
+## KI-6 续期/重连窗口期消息静默处理丢回复
+
+- **现象**：`/重新连接` 触发后，她在续期等待期间发的消息，bot 用旧 context_token（路由未稳定）发出回复，iLink 返回 `ret:0` 但消息未到达她手机。
+- **根因**：续期期间 `reconnect_in_progress[0]` 为 True，但 `handle_message` 仍正常处理消息、生成回复、用已建立会话的旧 context_token 发送。iLink 协议接受请求（ret:0）但路由断裂时不投递——无法从返回值识别。
+- **修复**：在 `handle_message` 里，`flush_outbox` 之后、命令解析之前，检查 `reconnect_in_progress[0]`：若为 True，只更新 `last_contact`（保住最新 context_token），直接 `return`；不生成、不发送。`deliver_qrcode`（续期链接）豁免不受影响。续期完成后消息在下一轮 `getupdates` 自然重新进来，这时用新鲜 context_token 正常处理。
+- **边界**：此修复只保护续期窗口期内新到达的消息；续期前已用旧 token 发出的消息（ret:0 但未送达）无法追回，属于 KI-7 范畴。
+
+## KI-7 sendmessage ret:0 静默丢包（非续期场景）
+
+- **现象**：正常对话（无续期/重连触发），`sendmessage` 返回 `ret:0`，终端日志"已发送"，但她手机上完全收不到。非随机触发条件不明，已实测在首次对话开始后约 20 分钟的正常消息中发生。
+- **根因**：**iLink 协议层限制，不是 ClawBot-API 实现 bug**。协议规范明确（`weixin-openclaw-api-py-docs.md` §2.7.1）："不能只凭 HTTP 200 判断消息已经投递"。sendmessage 的 `ret:0` 只表示 API 层接收，iLink 服务端后续路由到设备没有回执通道。具体失败模式推测为：
+  1. 服务端路由状态（`notifystart` 维护的在线标记）过期 → 接受但不转发
+  2. 服务端会话内部状态与客户端不一致，但不返回 -14
+  - iLink 官方客户端（Node.js）也面临同样限制，不是我方实现的缺陷。
+- **outbox.enqueue 为何从未触发**：outbox 只兜住 `ret≠0` 的硬失败，`ret:0` 的软失败（API 成功但不投递）绕过了所有现有的失败检测，文件从未被创建正是这个原因。
+- **缓解（非根治）**：新增 `notifystart_heartbeat_task`，每 `NOTIFYSTART_INTERVAL` 秒（默认 1800s，可由 `TWIN_NOTIFYSTART_INTERVAL` 环境变量覆盖）主动调用 `notifystart`，刷新服务端路由在线状态。这是在 iLink 协议约束下能做到的唯一降概率手段。
+- **无法完全根治原因**：iLink 没有端到端投递回执 API；`sendmessage` 响应只有 `ret`/`errcode`，无 message ACK 或 delivery status。改写协议不在我方能力范围内。
+- **监控建议**：如 bot 长时间运行后她反馈收不到消息，可先发 `/重新连接` 强制续期一次（会触发 notifystart），观察后续消息是否恢复送达；若恢复，说明是路由状态过期触发的 KI-7。
