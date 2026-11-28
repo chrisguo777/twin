@@ -13,7 +13,8 @@ import traceback
 from collections import Counter
 from pathlib import Path
 
-from export_contact import OUTPUT_PATH, _normalize_type
+from export_collect import _normalize_type
+from export_paths import OUTPUT_PATH
 
 
 def main() -> int:

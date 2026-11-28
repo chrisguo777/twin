@@ -5,7 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "twin"))
 
-from export_contact import _normalize_type  # noqa: E402
+from export_collect import _normalize_type  # noqa: E402
 
 
 def test_small_types_unchanged():
